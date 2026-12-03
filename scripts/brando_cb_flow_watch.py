@@ -6,6 +6,7 @@
   - confirm（买盘确认进入）：近 24 个完整小时净买入由 ≤ 0 转为 > 0；
   - sell（大额卖出）：任一完整小时净主动卖出 ≥ 300 BTC（只检查上次运行之后新收完的小时，同一小时只提醒一次）；
     与 confirm / early 同时出现时附在其消息后；
+  - buy（大额买入）：任一完整小时净主动买入 ≥ 300 BTC（同样只检查新收完的小时、同一小时只提醒一次）；
   - none：其余情况。
 首次运行（或状态丢失）会回补最近 25 小时。状态保存在 data_store/brando_pa/cb_watch/state.json（不入库）。
 输出一行 JSON：{"alert": ..., "message": ..., ...}。
@@ -26,6 +27,7 @@ PRODUCT = "BTC-USD"
 EARLY_6H_BTC = 300.0
 EARLY_COOLDOWN_H = 12
 SELL_1H_BTC = 300.0
+BUY_1H_BTC = 300.0
 KEEP_HOURS = 96
 
 
@@ -103,19 +105,26 @@ def summarize(state: dict) -> dict:
     checked = state.get("sell_checked_through")
     span = [(cur - pd.Timedelta(hours=i)).strftime("%Y-%m-%dT%H") for i in range(24, 0, -1)]
     todo = [h for h in span if (checked is None and h == last_hr) or (checked is not None and h > checked)]
-    sells = [(h, state["hours"][h][0] - state["hours"][h][1]) for h in todo
-             if h in state["hours"] and (bf is None or h >= bf) and state["hours"][h][0] - state["hours"][h][1] <= -SELL_1H_BTC]
+    nets = [(h, state["hours"][h][0] - state["hours"][h][1]) for h in todo if h in state["hours"] and (bf is None or h >= bf)]
+    sells = [(h, v) for h, v in nets if v <= -SELL_1H_BTC]
+    buys = [(h, v) for h, v in nets if v >= BUY_1H_BTC]
     state["sell_checked_through"] = max(last_hr, checked or last_hr)
     sell_txt = "；".join(f"UTC {pd.Timestamp(h).strftime('%m-%d %H:00')} 这一小时净主动卖出 {-v:,.0f} BTC" for h, v in sells)
+    buy_txt = "；".join(f"UTC {pd.Timestamp(h).strftime('%m-%d %H:00')} 这一小时净主动买入 {v:,.0f} BTC" for h, v in buys)
     if alert == "none" and sells:
         alert = "sell"
+    elif alert == "none" and buys:
+        alert = "buy"
     msg = {"confirm": f"Coinbase BTC 买盘确认进入：近24小时净主动买入 +{n24:,.0f} BTC（近6小时 {n6:+,.0f}）",
            "early": f"Coinbase BTC 初步买盘：近6小时净主动买入 +{n6:,.0f} BTC（近24小时 {n24:+,.0f}）",
            "sell": f"Coinbase BTC 大额卖出：{sell_txt}（近6小时 {n6:+,.0f}，近24小时 {n24:+,.0f}）",
+           "buy": f"Coinbase BTC 大额买入：{buy_txt}（近6小时 {n6:+,.0f}，近24小时 {n24:+,.0f}）",
            "none": f"Coinbase BTC {'买盘延续（24小时已为正）' if c24 and n24 > 0 else '未转为买盘'}：近1小时 {n1:+,.0f}，近6小时 {n6:+,.0f}，近24小时 {n24:+,.0f} BTC" + ("" if c24 else "（24小时数据未满）")}[alert]
     if sells and alert in ("confirm", "early"):
         msg += f"；另有大额卖出：{sell_txt}"
-    return {"alert": alert, "message": msg, "sell_hours": [[h, round(v, 1)] for h, v in sells], "net_1h": round(n1, 1), "net_6h": round(n6, 1), "net_24h": round(n24, 1), "complete_6h": c6, "complete_24h": c24,
+    if buys and alert in ("confirm", "early", "sell"):
+        msg += f"；另有大额买入：{buy_txt}"
+    return {"alert": alert, "message": msg, "sell_hours": [[h, round(v, 1)] for h, v in sells], "buy_hours": [[h, round(v, 1)] for h, v in buys], "net_1h": round(n1, 1), "net_6h": round(n6, 1), "net_24h": round(n24, 1), "complete_6h": c6, "complete_24h": c24,
             "new_trades": state.get("new_trades"), "as_of_utc": str(cur)}
 
 
