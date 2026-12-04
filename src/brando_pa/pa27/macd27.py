@@ -47,7 +47,7 @@ def signals(d: pd.DataFrame) -> pd.DataFrame:
             troughs.append(tr); key[t] = True
             if t >= WARMUP:
                 out[t] = chain
-    return pd.DataFrame({"ts": d["ts"].values, "key": key, "n_div": out, "h": h, "atr": ind["atr"].to_numpy()})
+    return pd.DataFrame({"ts": d["ts"].reset_index(drop=True), "key": key, "n_div": out, "h": h, "atr": ind["atr"].to_numpy()})
 
 
 # ---------------- 回测 ----------------
@@ -109,7 +109,7 @@ def fetch_4h(sym: str, start: str = M.DATA_START, end: str = M.DATA_END) -> pd.D
     inst = {"BTCUSDT": "BTC-USDT", "ETHUSDT": "ETH-USDT"}[sym]; s0 = pd.Timestamp(start, tz="UTC"); e0 = pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1)
     after = int(e0.timestamp() * 1000); rows = []
     for _ in range(400):
-        url = f"https://www.okx.com/api/v5/market/history-candles?instId={inst}&bar=4Hutc&after={after}&limit=100"
+        url = f"https://www.okx.com/api/v5/market/history-candles?instId={inst}&bar=4H&after={after}&limit=100"
         data = json.loads(subprocess.run(["curl", "-s", "--max-time", "20", url], capture_output=True, text=True, check=True).stdout).get("data", [])
         if not data:
             break

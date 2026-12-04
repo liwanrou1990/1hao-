@@ -22,3 +22,9 @@ def test_synthetic_double_divergence(monkeypatch):
     s = X.signals(d); k = s[s.key]
     assert k.index.tolist() == [123, 126, 130]
     assert k.n_div.tolist() == [0, 1, 2]
+
+
+def test_backtest_trades_on_signals():
+    b = M.load(); r = X.backtest(b, ("BTCUSDT",), "2018-07-30", M.DATA_END)
+    assert r["row"]["n_round_trips"] + r["row"]["open_positions_at_end"] > 0
+    t = r["trades"]; assert (t.entry_ts > t.signal_ts).all() and (t.exit_ts >= t.entry_ts).all()
